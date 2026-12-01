@@ -1,0 +1,8 @@
+{
+  "name": "Anime App",
+  "description": "Catalogue de séries animées VF & VOSTFR avec streaming HD et stockage hors-ligne mobile.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

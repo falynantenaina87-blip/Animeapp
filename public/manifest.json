@@ -1,0 +1,12 @@
+{
+  "name": "Anime App",
+  "short_name": "Anime App",
+  "description": "Catalogue synchronisé de séries animées en VF et VOSTFR : streaming HD, téléchargement hors-ligne mobile et reprise multi-appareils.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "lang": "fr",
+  "orientation": "any",
+  "categories": ["entertainment", "video"]
+}
