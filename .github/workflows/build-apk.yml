@@ -56,7 +56,7 @@ jobs:
               xml = xml.replace("<application", "<application android:usesCleartextTraffic=\"true\"");
             }
             if (!xml.includes("android.permission.INTERNET")) {
-              xml = xml.replace("<manifest", "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <uses-permission android:name=\"android.permission.INTERNET\" /");
+              xml = xml.replace("<application", "<uses-permission android:name=\"android.permission.INTERNET\" />\n    <application");
             }
             fs.writeFileSync(manifestPath, xml, "utf8");
           '

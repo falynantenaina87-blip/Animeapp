@@ -1,0 +1,45 @@
+workflows:
+  anime-app-android-apk:
+    name: Anime App Android APK
+    instance_type: linux_x2
+    max_build_duration: 60
+    environment:
+      java: 17
+      node: 22
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Install npm dependencies
+        script: |
+          npm install --legacy-peer-deps
+      - name: Build web bundle (Vite)
+        script: |
+          npm run build
+      - name: Add and configure Capacitor Android platform
+        script: |
+          npx cap add android || true
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifestPath, "utf8");
+            if (!xml.includes("android:usesCleartextTraffic=")) {
+              xml = xml.replace("<application", "<application android:usesCleartextTraffic=\"true\"");
+            }
+            if (!xml.includes("android.permission.INTERNET")) {
+              xml = xml.replace("<application", "<uses-permission android:name=\"android.permission.INTERNET\" />\n    <application");
+            }
+            fs.writeFileSync(manifestPath, xml, "utf8");
+          '
+          npx cap sync android
+      - name: Build Debug APK with Gradle
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+    artifacts:
+      - android/app/build/outputs/apk/**/*.apk
