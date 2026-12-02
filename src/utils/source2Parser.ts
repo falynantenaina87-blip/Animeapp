@@ -57,8 +57,7 @@ export class Source2Parser {
       // ignore
     }
     try {
-      const meta = import.meta as unknown as { env?: Record<string, unknown> };
-      const envVal = meta?.env?.VITE_SOURCE2_BASE_URL;
+      const envVal = import.meta.env.VITE_SOURCE2_BASE_URL;
       if (typeof envVal === 'string' && isSafePublicHttpUrl(envVal.trim())) {
         return envVal.trim().replace(/\/+$/, '');
       }

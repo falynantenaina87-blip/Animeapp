@@ -34,6 +34,7 @@ import {
   extractMediaFromUrlClientFirst,
 } from './utils/clientExtractor';
 import {
+  buildSeedCatalog,
   confirmPlayerWorkedSmart,
   fetchAdConfigSmart,
   fetchAnimeDetailSmart,
@@ -82,12 +83,27 @@ function loadSavedDownloads(): DownloadedEpisode[] {
   }
 }
 
+function loadInitialCatalog(): AnimeSeries[] {
+  try {
+    const raw = localStorage.getItem('animeapp_catalog_cache_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed as AnimeSeries[];
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return buildSeedCatalog();
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('discover');
-  const [catalog, setCatalog] = useState<AnimeSeries[]>([]);
+  const [catalog, setCatalog] = useState<AnimeSeries[]>(loadInitialCatalog);
   const [tmdbPages, setTmdbPages] = useState(3);
   const [hasMoreTmdb, setHasMoreTmdb] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -253,7 +269,10 @@ export default function App() {
       })
         .then((data) => {
           if (active) {
-            setCatalog(data.items || []);
+            if (data.items && data.items.length > 0) {
+              setCatalog(data.items);
+              setError(null);
+            }
             setHasMoreTmdb(Boolean(data.hasMoreTmdb));
             setLoading(false);
             setLoadingMore(false);
@@ -261,7 +280,13 @@ export default function App() {
         })
         .catch(() => {
           if (active) {
-            setError('Impossible de charger le catalogue pour le moment.');
+            setCatalog((prev) => {
+              if (prev.length === 0) {
+                setError('Impossible de charger le catalogue pour le moment.');
+                return buildSeedCatalog();
+              }
+              return prev;
+            });
             setLoading(false);
             setLoadingMore(false);
           }

@@ -502,7 +502,10 @@ export function AnimeDetailModal({
     >
       <div className="relative flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-2xl border border-white/[0.1] bg-[#09090b] shadow-2xl sm:rounded-2xl">
         {/* Top Modal Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-zinc-950/95 px-4 py-3 sm:px-6">
+        <div
+          style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 12px)' }}
+          className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-zinc-950/95 px-4 pb-3 sm:px-6"
+        >
           <div className="min-w-0">
             <p className="text-[11px] font-medium text-[#9CA3AF] tabular-nums">
               {series.year} · {series.genres.join(' / ')} · {series.rating.toFixed(1)} ★

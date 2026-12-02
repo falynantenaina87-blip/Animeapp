@@ -84,20 +84,55 @@ const tmdbPageCache = new Map<number, AnimeSeries[]>();
 
 export function readPublicViteEnv(name: string): string {
   try {
-    const meta = import.meta as unknown as { env?: Record<string, unknown> };
-    const raw = meta?.env?.[name];
-    return typeof raw === 'string' ? raw.trim() : '';
+    if (name === 'VITE_SUPABASE_URL') {
+      return (import.meta.env.VITE_SUPABASE_URL || '').trim();
+    }
+    if (name === 'VITE_SUPABASE_ANON_KEY') {
+      return (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+    }
+    if (name === 'VITE_TMDB_API_KEY') {
+      return (import.meta.env.VITE_TMDB_API_KEY || '').trim();
+    }
+    if (name === 'VITE_SOURCE1_BASE_URL') {
+      return (import.meta.env.VITE_SOURCE1_BASE_URL || '').trim();
+    }
+    if (name === 'VITE_SOURCE2_BASE_URL') {
+      return (import.meta.env.VITE_SOURCE2_BASE_URL || '').trim();
+    }
+    if (name === 'VITE_SOURCE3_BASE_URL') {
+      return (import.meta.env.VITE_SOURCE3_BASE_URL || '').trim();
+    }
   } catch {
     return '';
   }
+  return '';
 }
+
+export { buildSeedCatalog, buildSeedDetail };
 
 export function isNativeCapacitorApp(): boolean {
   try {
-    return Capacitor.isNativePlatform();
+    if (typeof window !== 'undefined') {
+      if ((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) {
+        return true;
+      }
+      if (Capacitor.isNativePlatform()) {
+        return true;
+      }
+      const host = window.location.hostname;
+      const proto = window.location.protocol;
+      if (
+        proto === 'capacitor:' ||
+        ((host === 'localhost' || host === '127.0.0.1') &&
+          /Android|iPhone|iPad|Mobile/i.test(window.navigator?.userAgent || ''))
+      ) {
+        return true;
+      }
+    }
   } catch {
     return false;
   }
+  return false;
 }
 
 export function isDirectSupabaseEnabled(): boolean {
@@ -515,8 +550,51 @@ export async function fetchCatalogSmart(params: {
   section?: string;
   pages?: number;
 }): Promise<{ items: AnimeSeries[]; hasMoreTmdb?: boolean }> {
+  const seed = buildSeedCatalog();
   const client = getDirectSupabaseClient();
+
   if (!client) {
+    if (isNativeCapacitorApp()) {
+      let baseList = seed;
+      try {
+        const cached = localStorage.getItem('animeapp_catalog_cache_v1');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) baseList = parsed;
+        }
+      } catch {
+        // ignore
+      }
+      let items = [...baseList];
+      if (params.q && params.q.trim()) {
+        const needle = normalizeSearchText(params.q);
+        items = items.filter(
+          (s) =>
+            normalizeSearchText(s.title).includes(needle) ||
+            normalizeSearchText(s.originalTitle || '').includes(needle) ||
+            normalizeSearchText(s.slug).includes(needle)
+        );
+      }
+      if (params.lang === 'VF') items = items.filter((s) => s.hasVf);
+      else if (params.lang === 'VOSTFR') items = items.filter((s) => s.hasVostfr);
+      if (params.genre && params.genre !== 'Tous') {
+        const gNorm = normalizeSearchText(params.genre);
+        items = items.filter((s) => s.genres.some((g) => normalizeSearchText(g) === gNorm));
+      }
+      if (params.section === 'latest') {
+        items = items
+          .filter((s) => s.isLatest || s.year >= 2022)
+          .sort((a, b) => b.year - a.year || b.rating - a.rating);
+      } else if (params.sort === 'rating') {
+        items.sort((a, b) => b.rating - a.rating || b.year - a.year);
+      } else if (params.sort === 'recent') {
+        items.sort((a, b) => b.year - a.year || b.rating - a.rating);
+      } else if (params.sort === 'title') {
+        items.sort((a, b) => a.title.localeCompare(b.title, 'fr'));
+      }
+      return { items, hasMoreTmdb: false };
+    }
+
     const qs = new URLSearchParams();
     if (params.q) qs.set('q', params.q);
     if (params.lang && params.lang !== 'ALL') qs.set('lang', params.lang);
@@ -526,16 +604,33 @@ export async function fetchCatalogSmart(params: {
     if (params.section) qs.set('section', params.section);
     qs.set('pages', String(params.pages || 3));
 
-    const res = await fetch(`/api/catalog?${qs.toString()}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return (await res.json()) as { items: AnimeSeries[]; hasMoreTmdb?: boolean };
+    try {
+      const res = await fetch(`/api/catalog?${qs.toString()}`);
+      if (res.ok) {
+        return (await res.json()) as { items: AnimeSeries[]; hasMoreTmdb?: boolean };
+      }
+    } catch {
+      // Fallback gracieux
+    }
+    return { items: seed, hasMoreTmdb: false };
   }
 
-  const seed = buildSeedCatalog();
-  const [availRes, tmdbItems] = await Promise.all([
-    client.from('anime_availability').select('*').limit(1000),
-    fetchTmdbAnimePages(params.pages || 3),
-  ]);
+  let availRows: AnimeAvailabilityDbRow[] = [];
+  let tmdbItems: AnimeSeries[] = [];
+  try {
+    const [availSettled, tmdbSettled] = await Promise.allSettled([
+      client.from('anime_availability').select('*').limit(1000),
+      fetchTmdbAnimePages(params.pages || 3),
+    ]);
+    if (availSettled.status === 'fulfilled' && Array.isArray(availSettled.value.data)) {
+      availRows = availSettled.value.data as AnimeAvailabilityDbRow[];
+    }
+    if (tmdbSettled.status === 'fulfilled' && Array.isArray(tmdbSettled.value)) {
+      tmdbItems = tmdbSettled.value;
+    }
+  } catch {
+    // non-bloquant
+  }
 
   const byId = new Map<string, AnimeSeries>();
   for (const s of seed) byId.set(s.id.toLowerCase(), s);
@@ -543,10 +638,15 @@ export async function fetchCatalogSmart(params: {
     if (!byId.has(s.id.toLowerCase())) byId.set(s.id.toLowerCase(), s);
   }
 
-  const availRows = Array.isArray(availRes.data)
-    ? (availRes.data as AnimeAvailabilityDbRow[])
-    : [];
   let items = mergeAvailabilityWithCatalog(Array.from(byId.values()), availRows);
+
+  try {
+    if (typeof localStorage !== 'undefined' && items.length > 0) {
+      localStorage.setItem('animeapp_catalog_cache_v1', JSON.stringify(items.slice(0, 150)));
+    }
+  } catch {
+    // ignore
+  }
 
   if (params.q && params.q.trim()) {
     const needle = normalizeSearchText(params.q);
@@ -590,35 +690,79 @@ export async function fetchAnimeDetailSmart(
   refresh = false,
   seriesHint?: AnimeSeries
 ): Promise<AnimeDetail> {
+  const seed = buildSeedCatalog();
+  const cleanId = animeId.trim().toLowerCase();
   const client = getDirectSupabaseClient();
+
   if (!client) {
+    if (isNativeCapacitorApp()) {
+      const baseSeries =
+        seriesHint ||
+        seed.find((s) => s.id.toLowerCase() === cleanId || s.slug.toLowerCase() === cleanId) || {
+          id: cleanId,
+          slug: cleanId,
+          title: cleanAnimeTitle(cleanId.replace(/-/g, ' ')),
+          synopsis: `Épisodes disponibles sur Anime App.`,
+          year: 2024,
+          rating: 8.4,
+          genres: ['Animation'],
+          posterUrl: '/src/assets/images/hero_soul_horizon_1795864609400.jpg',
+          backdropUrl: '/src/assets/images/hero_soul_horizon_1795864609400.jpg',
+          accentHue: '#F97316',
+          hasVf: true,
+          hasVostfr: true,
+          defaultLang: 'VF',
+          vfEpisodesCount: 12,
+          vostfrEpisodesCount: 12,
+          isLatest: true,
+          latestEpisodeLabel: '12 ép.',
+          sourceSynced: true,
+          isAvailable: true,
+        };
+      return buildSeedDetail(baseSeries);
+    }
+
     const suffix = refresh ? '?refresh=1' : '';
-    const res = await fetch(`/api/anime/${encodeURIComponent(animeId)}${suffix}`);
-    if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
-    return (await res.json()) as AnimeDetail;
+    try {
+      const res = await fetch(`/api/anime/${encodeURIComponent(animeId)}${suffix}`);
+      if (res.ok) return (await res.json()) as AnimeDetail;
+    } catch {
+      // ignore
+    }
+    const matched =
+      seriesHint ||
+      seed.find((s) => s.id.toLowerCase() === cleanId || s.slug.toLowerCase() === cleanId) ||
+      seed[0];
+    return buildSeedDetail(matched);
   }
 
-  const cleanId = animeId.trim().toLowerCase();
-  const seed = buildSeedCatalog();
   const cachedTmdb = Array.from(tmdbPageCache.values()).flat();
   let baseSeries =
     seriesHint ||
     seed.find((s) => s.id.toLowerCase() === cleanId || s.slug.toLowerCase() === cleanId) ||
     cachedTmdb.find((s) => s.id.toLowerCase() === cleanId || s.slug.toLowerCase() === cleanId);
 
-  const [availRes, streamsRes] = await Promise.all([
-    client.from('anime_availability').select('*').eq('anime_id', cleanId).maybeSingle(),
-    client
-      .from('episode_streams')
-      .select('season,episode,lang')
-      .eq('anime_id', cleanId)
-      .eq('is_working', true),
-  ]);
+  let avail: AnimeAvailabilityDbRow | null = null;
+  let streamRows: Array<{ season: number; episode: number; lang: string }> = [];
 
-  const avail = availRes.data as AnimeAvailabilityDbRow | null;
-  const streamRows = Array.isArray(streamsRes.data)
-    ? (streamsRes.data as Array<{ season: number; episode: number; lang: string }>)
-    : [];
+  try {
+    const [availRes, streamsRes] = await Promise.allSettled([
+      client.from('anime_availability').select('*').eq('anime_id', cleanId).maybeSingle(),
+      client
+        .from('episode_streams')
+        .select('season,episode,lang')
+        .eq('anime_id', cleanId)
+        .eq('is_working', true),
+    ]);
+    if (availRes.status === 'fulfilled' && availRes.value.data) {
+      avail = availRes.value.data as AnimeAvailabilityDbRow;
+    }
+    if (streamsRes.status === 'fulfilled' && Array.isArray(streamsRes.value.data)) {
+      streamRows = streamsRes.value.data as Array<{ season: number; episode: number; lang: string }>;
+    }
+  } catch {
+    // non-bloquant
+  }
 
   let maxVfEp = 0;
   let maxVostfrEp = 0;

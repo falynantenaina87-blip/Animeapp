@@ -1,5 +1,6 @@
 import { Download, Film, Flame, Home, Play, Search } from 'lucide-react';
 import type { NavTab } from '../types/stream';
+import { isNativeCapacitorApp } from '../utils/directSupabase';
 
 interface HeaderProps {
   activeTab: NavTab;
@@ -21,9 +22,18 @@ export function Header({
   onFocusSearch,
   downloadsCount,
 }: HeaderProps) {
+  const isNative = typeof window !== 'undefined' && isNativeCapacitorApp();
+
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#09090b]/85 backdrop-blur-xl">
+      <header
+        style={{
+          paddingTop: isNative
+            ? 'max(env(safe-area-inset-top, 0px), 36px)'
+            : 'env(safe-area-inset-top, 0px)',
+        }}
+        className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#09090b]/92 backdrop-blur-xl"
+      >
         <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-4 px-4 sm:px-6 lg:h-16">
           <a
             href="#top"

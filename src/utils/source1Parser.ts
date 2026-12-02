@@ -272,8 +272,10 @@ function readStoredSourceUrl(
 
 function readViteSourceEnv(name: string): string {
   try {
-    const meta = import.meta as unknown as { env?: Record<string, unknown> };
-    const val = meta?.env?.[name];
+    let val = '';
+    if (name === 'VITE_SOURCE1_BASE_URL') val = import.meta.env.VITE_SOURCE1_BASE_URL || '';
+    else if (name === 'VITE_SOURCE2_BASE_URL') val = import.meta.env.VITE_SOURCE2_BASE_URL || '';
+    else if (name === 'VITE_SOURCE3_BASE_URL') val = import.meta.env.VITE_SOURCE3_BASE_URL || '';
     if (typeof val === 'string' && isSafePublicHttpUrl(val.trim())) {
       return val.trim().replace(/\/+$/, '');
     }

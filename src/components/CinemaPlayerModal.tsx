@@ -564,7 +564,10 @@ export function CinemaPlayerModal({
         ref={stageRef}
         className="flex w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#09090b] shadow-2xl"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-zinc-950/90 px-4 py-3 sm:px-6">
+        <div
+          style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 12px)' }}
+          className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-zinc-950/90 px-4 pb-3 sm:px-6"
+        >
           <div className="min-w-0">
             <h2
               id="cinema-player-title"
