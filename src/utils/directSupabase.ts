@@ -1,6 +1,22 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { buildSeedCatalog, buildSeedDetail, generateEpisodeList } from '../../server/catalogSeed.ts';
+
+async function safeFetchText(url: string): Promise<string> {
+  if (isNativeCapacitorApp()) {
+    try {
+      const resp = await CapacitorHttp.get({ url });
+      if (resp && resp.status >= 200 && resp.status < 300) {
+        return typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data);
+      }
+    } catch {
+      // fallback to fetch
+    }
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.text();
+}
 import type {
   AdSlotConfig,
   AnimeDetail,
@@ -970,21 +986,18 @@ async function resolveFromDynamicSourcesDirect(params: {
     const embeds = extractKnownEmbedUrlsFromHtml(html, pageUrl);
     for (const emb of embeds.slice(0, 3)) {
       try {
-        const embRes = await fetch(emb);
-        if (embRes.ok) {
-          const embHtml = (await embRes.text()).slice(0, 500_000);
-          const media = extractEmbedMediaStreams(emb, embHtml);
-          if (media && media.options.length > 0) {
-            for (const opt of media.options) {
-              collected.push({
-                url: opt.url,
-                playerLabel: `${labelPrefix} (${media.format})`,
-                format: media.format,
-                quality: opt.quality || '720P',
-              });
-            }
-            continue;
+        const embHtml = (await safeFetchText(emb)).slice(0, 500_000);
+        const media = extractEmbedMediaStreams(emb, embHtml);
+        if (media && media.options.length > 0) {
+          for (const opt of media.options) {
+            collected.push({
+              url: opt.url,
+              playerLabel: `${labelPrefix} (${media.format})`,
+              format: media.format,
+              quality: opt.quality || '720P',
+            });
           }
+          continue;
         }
       } catch {
         // fallback below to storing embed URL itself
@@ -1007,20 +1020,17 @@ async function resolveFromDynamicSourcesDirect(params: {
         originalTitle: params.series?.originalTitle,
       });
       const epUrl = `${source3BaseUrl}/episode/${slug}-${params.seasonNumber}x${params.episodeNumber}/`;
-      const res = await fetch(epUrl);
-      if (res.ok) {
-        const html = (await res.text()).slice(0, 800_000);
-        for (const cand of Source3Parser.extractStreams(html, epUrl)) {
-          collected.push({
-            url: cand.url,
-            playerLabel: cand.label,
-            format: cand.format,
-            quality: cand.quality || '720P',
-          });
-        }
-        if (collected.length === 0) {
-          await resolveHtmlAndEmbeds(epUrl, html, 'Source 3');
-        }
+      const html = (await safeFetchText(epUrl)).slice(0, 800_000);
+      for (const cand of Source3Parser.extractStreams(html, epUrl)) {
+        collected.push({
+          url: cand.url,
+          playerLabel: cand.label,
+          format: cand.format,
+          quality: cand.quality || '720P',
+        });
+      }
+      if (collected.length === 0) {
+        await resolveHtmlAndEmbeds(epUrl, html, 'Source 3');
       }
     } catch {
       // non-blocking
@@ -1033,13 +1043,10 @@ async function resolveFromDynamicSourcesDirect(params: {
       const slug = params.series?.slug || slugifyAnimeTitle(params.animeTitle || params.animeId);
       const suffix = params.lang === 'VF' ? 'vf' : 'vostfr';
       const epJsUrl = `${source2BaseUrl}/catalogue/${slug}/saison${params.seasonNumber}/${suffix}/episodes.js`;
-      const res = await fetch(epJsUrl);
-      if (res.ok) {
-        const js = (await res.text()).slice(0, 600_000);
-        const embeds = Source2Parser.extractEpisodeEmbeds(js, params.episodeNumber, epJsUrl);
-        for (const emb of embeds) {
-          await resolveHtmlAndEmbeds(epJsUrl, `<iframe src="${emb}"></iframe>`, 'Source 2');
-        }
+      const js = (await safeFetchText(epJsUrl)).slice(0, 600_000);
+      const embeds = Source2Parser.extractEpisodeEmbeds(js, params.episodeNumber, epJsUrl);
+      for (const emb of embeds) {
+        await resolveHtmlAndEmbeds(epJsUrl, `<iframe src="${emb}"></iframe>`, 'Source 2');
       }
     } catch {
       // non-blocking
