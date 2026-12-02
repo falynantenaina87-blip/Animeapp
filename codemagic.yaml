@@ -5,7 +5,7 @@ workflows:
     max_build_duration: 60
     environment:
       java: 17
-      node: 22
+      node: 24
     triggering:
       events:
         - push
@@ -22,10 +22,16 @@ workflows:
           npm run build
       - name: Add and configure Capacitor Android platform
         script: |
-          npx cap add android || true
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
           node -e '
             const fs = require("fs");
             const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            if (!fs.existsSync(manifestPath)) {
+              console.error("AndroidManifest.xml not found at " + manifestPath);
+              process.exit(1);
+            }
             let xml = fs.readFileSync(manifestPath, "utf8");
             if (!xml.includes("android:usesCleartextTraffic=")) {
               xml = xml.replace("<application", "<application android:usesCleartextTraffic=\"true\"");
